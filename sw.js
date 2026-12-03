@@ -1,5 +1,5 @@
-const CACHE_NAME = 'prompthub-shell-v3';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './vendor/tailwind-3.4.17.js', './vendor/lucide-0.460.0.min.js'];
+const CACHE_NAME = 'prompthub-shell-v4';
+const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './vendor/tailwind-3.4.17.js', './vendor/lucide-0.460.0.min.js', './vendor/pinyin-initials.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)));
