@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>PromptHub — Git 驱动的跨端提示词管理台</title>
+  <!-- PWA_HEAD_START -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <!-- PWA_HEAD_END -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .var-chip {
+      background: #e0e7ff;
+      color: #3730a3;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .safe-pb { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
+    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="terminal" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">PromptHub</h1>
+            <span id="mode-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0">本地演示模式</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-sync-now" title="从 GitHub 同步拉取" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="refresh-cw" id="sync-icon" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">同步</span>
+        </button>
+        <button id="btn-open-settings" title="GitHub 仓库配置" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">仓库设置</span>
+        </button>
+        <button id="btn-new-prompt" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>新建</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast -->
+  <div id="toast" class="pointer-events-none opacity-0 transition-all duration-200 fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg flex items-center gap-2 whitespace-nowrap">
+    <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+    <span id="toast-text">已完成</span>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-4">
+    <!-- LIST VIEW -->
+    <section id="view-list" class="space-y-3.5">
+      <!-- WeType Dirty Banner -->
+      <div id="wetype-banner" class="hidden rounded-2xl bg-amber-50 border border-amber-200/90 px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs text-amber-900 min-w-0">
+          <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+          <span id="wetype-banner-text" class="font-medium truncate">有 1 条常用语已修改，待更新至微信输入法</span>
+        </div>
+        <button id="btn-filter-dirty" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold shrink-0 transition">
+          去同步
+        </button>
+      </div>
+
+      <!-- Search & Filter Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-3 space-y-2.5 shadow-2xs">
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input id="search-input" type="text" placeholder="搜索标题、正文、/短码或标签..." class="w-full pl-9 pr-8 py-2 bg-slate-100 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/25 border border-transparent focus:border-indigo-300 transition" />
+          <button id="search-clear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <div id="filter-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"></div>
+          <span id="list-count" class="text-[11px] text-slate-400 shrink-0 font-medium">0 条</span>
+        </div>
+      </div>
+
+      <!-- Prompt Cards Grid -->
+      <div id="prompt-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- EDITOR VIEW (Mobile-First Full-Screen Authoring) -->
+    <section id="view-editor" class="hidden space-y-3">
+      <!-- Editor Top Bar -->
+      <div class="flex items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200/80 px-3 py-2.5">
+        <button id="btn-back-list" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> 返回
+        </button>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btn-history" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1 transition">
+            <i data-lucide="history" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">历史版本</span>
+          </button>
+          <button id="btn-delete-prompt" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium flex items-center gap-1 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="btn-save-prompt" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span id="btn-save-label">保存并 Commit</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Metadata Card -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+        <button id="btn-toggle-meta" type="button" class="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 transition">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs font-bold text-slate-700">元信息配置</span>
+            <span id="meta-summary" class="text-[11px] text-slate-400 truncate">codex · /cr</span>
+          </div>
+          <i data-lucide="chevron-down" id="meta-chevron" class="w-4 h-4 text-slate-400 transition-transform"></i>
+        </button>
+
+        <div id="meta-body" class="px-4 pb-4 pt-1 border-t border-slate-100 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">提示词标题</label>
+              <input id="ed-title" type="text" placeholder="例如：代码架构评审与风险排查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">微信输入法短码</label>
+              <input id="ed-shortcut" type="text" placeholder="/cr" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Git 目录归类</label>
+              <select id="ed-folder" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400">
+                <option value="codex">prompts/codex（Codex 开发）</option>
+                <option value="gemini">prompts/gemini（Google/Gemini）</option>
+                <option value="common">prompts/common（通用/沟通）</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">文件名 ID（英文/短横线）</label>
+              <input id="ed-id" type="text" placeholder="arch-review" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">标签（逗号分隔）</label>
+              <input id="ed-tags" type="text" placeholder="研发架构, 代码审查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-semibold text-slate-600">适用平台：</span>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                <input type="checkbox" class="ed-plat accent-indigo-600" value="codex" /> Codex
+              </label>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                <input type="checkbox" class="ed-plat accent-indigo-600" value="gemini" /> Gemini
+              </label>
+              <label class="inline-flex items-center gap-1 text-xs text-slate-700 cursor-pointer">
+                <input type="checkbox" class="ed-plat accent-indigo-600" value="wechat" /> 微信
+              </label>
+            </div>
+
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 cursor-pointer">
+              <input id="ed-wetype-enabled" type="checkbox" class="accent-amber-600" />
+              <span class="text-xs font-medium text-amber-900">纳入微信输入法常用语（修改后提醒同步）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prompt Body Editor Card -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
+        <!-- Quick Insert Toolbar -->
+        <div class="px-3 py-2 bg-slate-50 border-b border-slate-200/70 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-insert="{{变量名}}" class="ins-btn px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition">+ {{变量}}</button>
+            <button type="button" data-insert="&#10;### " class="ins-btn px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium transition">标题</button>
+            <button type="button" data-insert="&#10;- " class="ins-btn px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium transition">列表</button>
+            <button type="button" data-insert="&#10;```&#10;&#10;```" class="ins-btn px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-medium transition">代码块</button>
+          </div>
+          <span id="ed-char-count" class="text-[11px] text-slate-400 shrink-0">0 字</span>
+        </div>
+
+        <textarea id="ed-body" rows="12" placeholder="在这里编写纯净的提示词正文（无需写 YAML 头部，保存时会自动生成标准 Markdown Frontmatter）..." class="w-full p-4 text-sm text-slate-800 leading-relaxed outline-none resize-y min-h-[260px] font-normal"></textarea>
+
+        <!-- Detected Variables Strip -->
+        <div id="ed-vars-bar" class="hidden px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+          <span class="text-[11px] text-slate-500 font-medium">检测到变量：</span>
+          <div id="ed-vars-list" class="flex items-center gap-1.5 flex-wrap"></div>
+        </div>
+
+        <!-- Bottom Action Strip -->
+        <div class="px-3.5 py-3 bg-white border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 safe-pb">
+          <div class="text-[11px] text-slate-400" id="ed-path-preview">路径：prompts/codex/arch-review.md</div>
+          <div class="flex items-center gap-2 ml-auto">
+            <button id="btn-ed-copy" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i> 仅复制纯正文
+            </button>
+            <button id="btn-ed-copy-sync" type="button" class="hidden px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="check-check" class="w-3.5 h-3.5"></i> 复制正文并标为已同步输入法
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SETTINGS MODAL (GitHub Repo & PAT Configuration) -->
+  <div id="modal-settings" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">连接 GitHub 私有仓库</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">Token 仅保存在当前浏览器本地，直连 GitHub API</p>
+        </div>
+        <button id="close-settings" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3.5 overflow-y-auto">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">GitHub 用户名 (Owner)</label>
+            <input id="cfg-owner" type="text" placeholder="your-username" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">仓库名 (Repo)</label>
+            <input id="cfg-repo" type="text" placeholder="my-prompts" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">分支 (Branch)</label>
+          <input id="cfg-branch" type="text" value="main" placeholder="main" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fine-grained PAT (需单仓库 Contents 读写权限)</label>
+          <input id="cfg-token" type="password" placeholder="github_pat_xxxxxxxx..." class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+        </div>
+
+        <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] text-indigo-900 leading-relaxed">
+          <span class="font-semibold">Codex 联动提示：</span>在 Windows 上用 Codex 直接新增或修改 <code class="bg-white px-1 rounded">prompts/**/*.md</code> 并 push 后，点下方「重建索引」即可让手机端立即同步。
+        </div>
+
+        <div class="flex flex-col gap-2 pt-1">
+          <button id="btn-save-cfg" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+            保存配置并拉取仓库
+          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-rebuild-index" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+              扫描重建 index.json
+            </button>
+            <button id="btn-disconnect-gh" class="py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">
+              切回本地演示模式
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY MODAL (Git Commits / Local Snapshots) -->
+  <div id="modal-history" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[80vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">版本历史与回滚</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">每次保存自动记录，支持一键恢复正文</p>
+        </div>
+        <button id="close-history" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="history-list" class="p-4 space-y-2.5 overflow-y-auto flex-1"></div>
+    </div>
+  </div>
+
+  <!-- DELETE CONFIRM MODAL -->
+  <div id="modal-delete" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-2xl shadow-2xl p-5 space-y-4">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">确认删除该提示词？</h3>
+        <p id="delete-desc" class="text-xs text-slate-500 mt-1 leading-relaxed">删除后将同步移除对应的 Markdown 文件。</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-cancel-delete" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">取消</button>
+        <button id="btn-confirm-delete" class="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Sample Initial Prompts (Demo Mode) ----------
+    const DEMO_PROMPTS = [
+      {
+        id: 'arch-review',
+        folder: 'codex',
+        title: '代码架构评审与风险排查',
+        shortcut: '/cr',
+        platforms: ['codex', 'gemini'],
+        tags: ['研发架构', '代码审查'],
+        wetype_enabled: true,
+        wetype_dirty: false,
+        updated_at: '2026-12-03T08:30:00+08:00',
+        body: '请作为资深架构师审查以下代码/方案（技术栈：{{技术栈}}）。重点检查：\n1. 并发与状态一致性风险；\n2. 边界条件遗漏；\n3. 可维护性隐患。\n直接给出按 P0/P1/P2 分级的修改清单，不要说客套话。',
+        history: [
+          { sha: 'local-2', date: '2026-12-03 08:30', message: '增加 P0/P1/P2 分级输出要求', body: '请作为资深架构师审查以下代码/方案（技术栈：{{技术栈}}）。重点检查：\n1. 并发与状态一致性风险；\n2. 边界条件遗漏；\n3. 可维护性隐患。\n直接给出按 P0/P1/P2 分级的修改清单，不要说客套话。' },
+          { sha: 'local-1', date: '2026-12-01 21:15', message: '初版代码审查提示词', body: '请帮我审查以下代码，指出潜在 bug 和性能问题，并给出修改建议。' }
+        ]
+      },
+      {
+        id: 'first-principles',
+        folder: 'gemini',
+        title: '第一性原理拆解复杂需求',
+        shortcut: '/fp',
+        platforms: ['gemini', 'codex'],
+        tags: ['产品设计', '第一性原理'],
+        wetype_enabled: true,
+        wetype_dirty: true,
+        updated_at: '2026-12-03T08:45:00+08:00',
+        body: '请从第一性原理出发，拆解「{{核心问题}}」。忽略行业惯例，直接指出：\n1. 问题最底层的物理或逻辑约束；\n2. 现有方案的冗余环节；\n3. 针对{{目标对象}}的最简可行路径（MVP），输出控制在 400 字以内。',
+        history: [
+          { sha: 'local-1', date: '2026-12-03 08:45', message: '更新输出篇幅限制为 400 字', body: '请从第一性原理出发，拆解「{{核心问题}}」。忽略行业惯例，直接指出：\n1. 问题最底层的物理或逻辑约束；\n2. 现有方案的冗余环节；\n3. 针对{{目标对象}}的最简可行路径（MVP），输出控制在 400 字以内。' }
+        ]
+      },
+      {
+        id: 'codex-bug-triage',
+        folder: 'codex',
+        title: 'Codex 根因定位与最小修复',
+        shortcut: '/fix',
+        platforms: ['codex'],
+        tags: ['排错', 'Codex'],
+        wetype_enabled: false,
+        wetype_dirty: false,
+        updated_at: '2026-12-02T19:20:00+08:00',
+        body: '报错现象：{{报错日志}}\n\n要求：\n1. 先定位根因并指出具体文件和行号，不要猜测性修改；\n2. 给出最小改动补丁，避免顺手重构无关代码；\n3. 修改后列出需要运行的验证命令。',
+        history: []
+      },
+      {
+        id: 'client-reply',
+        folder: 'common',
+        title: '全屋智能客户异议高情商回复',
+        shortcut: '/kf',
+        platforms: ['wechat', 'gemini'],
+        tags: ['客户沟通', '全屋智能'],
+        wetype_enabled: true,
+        wetype_dirty: false,
+        updated_at: '2026-12-02T14:10:00+08:00',
+        body: '你是一位资深全屋智能顾问。客户目前对「{{异议点}}」有顾虑，户型是{{户型}}。请用真诚专业不推销的口吻写一段可直接发微信的回复，先共情再给客观依据，并自然引导到下一步沟通。',
+        history: []
+      }
+    ];
+
+    const FILTER_TABS = [
+      { key: 'all', label: '全部' },
+      { key: 'dirty', label: '待同步输入法' },
+      { key: 'codex', label: 'Codex' },
+      { key: 'gemini', label: 'Gemini' },
+      { key: 'wetype', label: '微信输入法' }
+    ];
+
+    let state = {
+      config: { owner: '', repo: '', branch: 'main', token: '' },
+      prompts: [],
+      filter: 'all',
+      search: '',
+      editingId: null,
+      isNew: false,
+      metaCollapsed: false,
+      syncing: false
+    };
+
+    // ---------- UTF-8 Safe Base64 ----------
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function base64ToUtf8(b64) {
+      const bin = atob((b64 || '').replace(/\s/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    // ---------- YAML Frontmatter Serializer & Parser ----------
+    function toMarkdown(p) {
+      const lines = [
+        '---',
+        `id: ${p.id}`,
+        `title: ${p.title}`,
+        `shortcut: ${p.shortcut || ''}`,
+        `folder: ${p.folder || 'common'}`,
+        `platforms: [${(p.platforms || []).join(', ')}]`,
+        `tags: [${(p.tags || []).join(', ')}]`,
+        `wetype_enabled: ${Boolean(p.wetype_enabled)}`,
+        `wetype_dirty: ${Boolean(p.wetype_dirty)}`,
+        `updated_at: ${p.updated_at || new Date().toISOString()}`,
+        '---',
+        '',
+        (p.body || '').trim()
+      ];
+      return lines.join('\n') + '\n';
+    }
+
+    function parseMarkdown(raw, fallbackPath) {
+      const text = (raw || '').replace(/\r\n/g, '\n');
+      const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+      const meta = {};
+      let body = text.trim();
+      if (m) {
+        body = m[2].trim();
+        m[1].split('\n').forEach(line => {
+          const idx = line.indexOf(':');
+          if (idx === -1) return;
+          const k = line.slice(0, idx).trim();
+          const v = line.slice(idx + 1).trim();
+          meta[k] = v;
+        });
+      }
+      const parseArr = (s) => {
+        if (!s) return [];
+        return s.replace(/^\[|\]$/g, '').split(',').map(x => x.trim()).filter(Boolean);
+      };
+      const parts = (fallbackPath || '').split('/');
+      const inferredFolder = parts.length >= 3 ? parts[1] : 'common';
+      const inferredId = (parts[parts.length - 1] || 'prompt').replace(/\.md$/i, '');
+
+      return {
+        id: meta.id || inferredId,
+        folder: meta.folder || inferredFolder,
+        title: meta.title || inferredId,
+        shortcut: meta.shortcut || '',
+        platforms: parseArr(meta.platforms),
+        tags: parseArr(meta.tags),
+        wetype_enabled: meta.wetype_enabled === 'true',
+        wetype_dirty: meta.wetype_dirty === 'true',
+        updated_at: meta.updated_at || new Date().toISOString(),
+        body
+      };
+    }
+
+    function getPromptPath(p) {
+      return `prompts/${p.folder || 'common'}/${p.id}.md`;
+    }
+
+    function isGitHubConnected() {
+      return Boolean(state.config.owner && state.config.repo && state.config.token);
+    }
+
+    // ---------- Local Storage ----------
+    function loadLocal() {
+      try {
+        const c = localStorage.getItem('prompthub_cfg_v1');
+        if (c) state.config = Object.assign(state.config, JSON.parse(c));
+        const d = localStorage.getItem('prompthub_demo_v1');
+        if (d) {
+          const parsed = JSON.parse(d);
+          if (Array.isArray(parsed) && parsed.length > 0) state.prompts = parsed;
+        }
+      } catch (e) {}
+      if (state.prompts.length === 0) {
+        state.prompts = JSON.parse(JSON.stringify(DEMO_PROMPTS));
+      }
+    }
+
+    function saveLocalPrompts() {
+      try {
+        localStorage.setItem('prompthub_demo_v1', JSON.stringify(state.prompts));
+      } catch (e) {}
+    }
+
+    function saveConfig() {
+      try {
+        localStorage.setItem('prompthub_cfg_v1', JSON.stringify(state.config));
+      } catch (e) {}
+    }
+
+    // ---------- GitHub API Client ----------
+    async function ghFetch(endpoint, options = {}) {
+      const { owner, repo, token } = state.config;
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${endpoint}`;
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          ...(options.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const err = new Error(errData.message || `GitHub API 错误 (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    async function ghGetFile(path, ref) {
+      const branch = ref || state.config.branch || 'main';
+      return ghFetch(`/contents/${path}?ref=${encodeURIComponent(branch)}`);
+    }
+
+    async function ghPutFile(path, textContent, message) {
+      const branch = state.config.branch || 'main';
+      let sha = undefined;
+      try {
+        const existing = await ghGetFile(path, branch);
+        sha = existing.sha;
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      return ghFetch(`/contents/${path}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          message,
+          content: utf8ToBase64(textContent),
+          branch,
+          ...(sha ? { sha } : {})
+        })
+      });
+    }
+
+    async function ghDeleteFile(path, message) {
+      const branch = state.config.branch || 'main';
+      const existing = await ghGetFile(path, branch);
+      return ghFetch(`/contents/${path}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ message, sha: existing.sha, branch })
+      });
+    }
+
+    async function ghSyncFromRepo() {
+      if (!isGitHubConnected()) {
+        showToast('当前为本地演示模式，请在「仓库设置」绑定 GitHub');
+        return;
+      }
+      setSyncing(true);
+      try {
+        const idxFile = await ghGetFile('index.json');
+        const idxData = JSON.parse(base64ToUtf8(idxFile.content));
+        const items = Array.isArray(idxData.prompts) ? idxData.prompts : [];
+        // Load bodies in parallel
+        const loaded = await Promise.all(items.map(async (meta) => {
+          try {
+            const f = await ghGetFile(meta.path || getPromptPath(meta));
+            return parseMarkdown(base64ToUtf8(f.content), meta.path);
+          } catch (e) {
+            return { ...meta, body: '' };
+          }
+        }));
+        state.prompts = loaded;
+        saveLocalPrompts();
+        renderList();
+        showToast(`已从 ${state.config.repo} 同步 ${loaded.length} 条提示词`);
+      } catch (e) {
+        if (e.status === 404) {
+          showToast('仓库尚无 index.json，请点「扫描重建」或新建第一条');
+        } else {
+          showToast('同步失败：' + e.message);
+        }
+      } finally {
+        setSyncing(false);
+      }
+    }
+
+    async function ghWriteIndexJson(commitMsg) {
+      const indexPayload = {
+        updated_at: new Date().toISOString(),
+        prompts: state.prompts.map(p => ({
+          id: p.id,
+          folder: p.folder,
+          path: getPromptPath(p),
+          title: p.title,
+          shortcut: p.shortcut,
+          platforms: p.platforms,
+          tags: p.tags,
+          wetype_enabled: p.wetype_enabled,
+          wetype_dirty: p.wetype_dirty,
+          updated_at: p.updated_at
+        }))
+      };
+      await ghPutFile('index.json', JSON.stringify(indexPayload, null, 2) + '\n', commitMsg || 'chore: update index.json');
+    }
+
+    async function ghRebuildIndexFromTree() {
+      if (!isGitHubConnected()) {
+        showToast('请先填写 GitHub 仓库配置');
+        return;
+      }
+      setSyncing(true);
+      try {
+        const branch = state.config.branch || 'main';
+        const treeRes = await ghFetch(`/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+        const mdFiles = (treeRes.tree || []).filter(n => n.type === 'blob' && /^prompts\/.+\.md$/i.test(n.path));
+        const loaded = await Promise.all(mdFiles.map(async (node) => {
+          const f = await ghGetFile(node.path, branch);
+          return parseMarkdown(base64ToUtf8(f.content), node.path);
+        }));
+        state.prompts = loaded;
+        await ghWriteIndexJson(`chore: rebuild index.json (${loaded.length} prompts)`);
+        saveLocalPrompts();
+        renderList();
+        closeModal('modal-settings');
+        showToast(`扫描重建完成：共同步 ${loaded.length} 条提示词`);
+      } catch (e) {
+        showToast('重建索引失败：' + e.message);
+      } finally {
+        setSyncing(false);
+      }
+    }
+
+    // ---------- UI Helpers ----------
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = msg;
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100', 'translate-y-0');
+        el.classList.add('opacity-0', '-translate-y-2');
+      }, 2400);
+    }
+
+    function setSyncing(flag) {
+      state.syncing = flag;
+      const icon = document.getElementById('sync-icon');
+      if (icon) icon.classList.toggle('animate-spin', flag);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    function extractVars(text) {
+      return [...new Set([...(text || '').matchAll(/\{\{([^}]+)\}\}/g)].map(m => m[1].trim()))];
+    }
+
+    function updateModeBadge() {
+      const badge = document.getElementById('mode-badge');
+      const saveLabel = document.getElementById('btn-save-label');
+      if (isGitHubConnected()) {
+        badge.textContent = `GitHub: ${state.config.repo}`;
+        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0';
+        saveLabel.textContent = '保存并 Commit';
+      } else {
+        badge.textContent = '本地演示模式';
+        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0';
+        saveLabel.textContent = '保存（本地）';
+      }
+    }
+
+    // ---------- Render List View ----------
+    function renderFilterChips() {
+      const dirtyCount = state.prompts.filter(p => p.wetype_enabled && p.wetype_dirty).length;
+      const banner = document.getElementById('wetype-banner');
+      if (dirtyCount > 0) {
+        banner.classList.remove('hidden');
+        document.getElementById('wetype-banner-text').textContent = `有 ${dirtyCount} 条常用语已修改，待更新至微信输入法`;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      const wrap = document.getElementById('filter-chips');
+      wrap.innerHTML = FILTER_TABS.map(tab => {
+        const active = state.filter === tab.key;
+        const badge = tab.key === 'dirty' && dirtyCount > 0 ? ` (${dirtyCount})` : '';
+        return `<button data-filter="${tab.key}" class="f-chip px-3 py-1 rounded-full text-xs font-medium shrink-0 transition ${
+          active
+            ? 'bg-indigo-600 text-white shadow-2xs'
+            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+        }">${tab.label}${badge}</button>`;
+      }).join('');
+
+      wrap.querySelectorAll('.f-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.filter = btn.dataset.filter;
+          renderList();
+        });
+      });
+    }
+
+    function renderList() {
+      updateModeBadge();
+      renderFilterChips();
+      const q = state.search.trim().toLowerCase();
+      const filtered = state.prompts.filter(p => {
+        if (state.filter === 'dirty' && !(p.wetype_enabled && p.wetype_dirty)) return false;
+        if (state.filter === 'codex' && !(p.folder === 'codex' || (p.platforms || []).includes('codex'))) return false;
+        if (state.filter === 'gemini' && !(p.folder === 'gemini' || (p.platforms || []).includes('gemini'))) return false;
+        if (state.filter === 'wetype' && !p.wetype_enabled) return false;
+        if (!q) return true;
+        return (
+          (p.title || '').toLowerCase().includes(q) ||
+          (p.body || '').toLowerCase().includes(q) ||
+          (p.shortcut || '').toLowerCase().includes(q) ||
+          (p.tags || []).join(' ').toLowerCase().includes(q)
+        );
+      }).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+
+      document.getElementById('list-count').textContent = `${filtered.length} 条`;
+      const grid = document.getElementById('prompt-grid');
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border border-dashed border-slate-300 py-14 text-center">
+            <p class="text-sm font-semibold text-slate-600">当前筛选下没有提示词</p>
+            <p class="text-xs text-slate-400 mt-1">点击右上角「新建」添加，或清空搜索条件</p>
+          </div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(p => {
+        const isDirty = p.wetype_enabled && p.wetype_dirty;
+        const vars = extractVars(p.body);
+        return `
+          <article class="bg-white rounded-2xl border ${isDirty ? 'border-amber-300 ring-1 ring-amber-200/60' : 'border-slate-200/80'} p-4 flex flex-col justify-between gap-3 hover:border-indigo-300 transition shadow-2xs">
+            <div class="space-y-2 cursor-pointer card-open" data-id="${escapeHtml(p.id)}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.title)}</h3>
+                  <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                    ${p.shortcut ? `<span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(p.shortcut)}</span>` : ''}
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">${escapeHtml(p.folder)}</span>
+                    ${isDirty ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">待同步输入法</span>` : (p.wetype_enabled ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">输入法已同步</span>` : '')}
+                  </div>
+                </div>
+                <span class="text-[10px] text-slate-400 shrink-0">${(p.updated_at || '').slice(5, 10)}</span>
+              </div>
+
+              <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed whitespace-pre-line">${escapeHtml(p.body)}</p>
+
+              ${vars.length ? `<div class="flex items-center gap-1 flex-wrap">${vars.slice(0, 4).map(v => `<span class="var-chip">${escapeHtml(v)}</span>`).join('')}</div>` : ''}
+            </div>
+
+            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1 overflow-hidden">
+                ${(p.tags || []).slice(0, 2).map(t => `<span class="text-[10px] text-slate-400 truncate">#${escapeHtml(t)}</span>`).join('')}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${isDirty ? `
+                  <button data-copy-sync="${escapeHtml(p.id)}" class="btn-card-copy-sync px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="check-check" class="w-3 h-3"></i> 复制并标已同步
+                  </button>
+                ` : `
+                  <button data-copy="${escapeHtml(p.id)}" class="btn-card-copy px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="copy" class="w-3 h-3"></i> 复制正文
+                  </button>
+                `}
+                <button data-edit="${escapeHtml(p.id)}" class="btn-card-edit px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition">
+                  编辑
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.card-open, .btn-card-edit').forEach(el => {
+        el.addEventListener('click', () => openEditor(el.dataset.id || el.dataset.edit));
+      });
+      grid.querySelectorAll('.btn-card-copy').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = state.prompts.find(x => x.id === btn.dataset.copy);
+          if (item) {
+            copyText(item.body);
+            showToast('已复制纯正文（已自动剥离 YAML 头部）');
+          }
+        });
+      });
+      grid.querySelectorAll('.btn-card-copy-sync').forEach(btn => {
+        btn.addEventListener('click', () => markWeTypeSyncedAndCopy(btn.dataset.copySync));
+      });
+
+      lucide.createIcons();
+    }
+
+    async function markWeTypeSyncedAndCopy(id) {
+      const item = state.prompts.find(x => x.id === id);
+      if (!item) return;
+      copyText(item.body);
+      item.wetype_dirty = false;
+      item.updated_at = new Date().toISOString();
+      saveLocalPrompts();
+      if (isGitHubConnected()) {
+        setSyncing(true);
+        try {
+          await ghPutFile(getPromptPath(item), toMarkdown(item), `chore(${item.id}): mark wetype synced`);
+          await ghWriteIndexJson(`chore: update index after wetype sync (${item.id})`);
+          showToast('已复制纯正文，并同步更新 GitHub 状态');
+        } catch (e) {
+          showToast('正文已复制，但 GitHub 提交失败：' + e.message);
+        } finally {
+          setSyncing(false);
+        }
+      } else {
+        showToast('已复制纯正文，并标记为「微信输入法已同步」');
+      }
+      renderList();
+      if (!document.getElementById('view-editor').classList.contains('hidden')) {
+        document.getElementById('btn-ed-copy-sync').classList.add('hidden');
+      }
+    }
+
+    // ---------- Editor Logic ----------
+    function openEditor(id) {
+      const isNew = !id;
+      state.isNew = isNew;
+      const item = isNew
+        ? {
+            id: 'prompt-' + Date.now().toString().slice(-4),
+            folder: 'codex',
+            title: '',
+            shortcut: '',
+            platforms: ['codex', 'gemini'],
+            tags: [],
+            wetype_enabled: false,
+            wetype_dirty: false,
+            body: ''
+          }
+        : state.prompts.find(x => x.id === id);
+
+      if (!item) return;
+      state.editingId = item.id;
+
+      document.getElementById('ed-title').value = item.title || '';
+      document.getElementById('ed-shortcut').value = item.shortcut || '';
+      document.getElementById('ed-folder').value = item.folder || 'common';
+      document.getElementById('ed-id').value = item.id || '';
+      document.getElementById('ed-id').disabled = !isNew;
+      document.getElementById('ed-tags').value = (item.tags || []).join(', ');
+      document.getElementById('ed-wetype-enabled').checked = Boolean(item.wetype_enabled);
+      document.getElementById('ed-body').value = item.body || '';
+
+      document.querySelectorAll('.ed-plat').forEach(cb => {
+        cb.checked = (item.platforms || []).includes(cb.value);
+      });
+
+      document.getElementById('btn-delete-prompt').classList.toggle('hidden', isNew);
+      document.getElementById('btn-history').classList.toggle('hidden', isNew);
+      document.getElementById('btn-ed-copy-sync').classList.toggle('hidden', !(item.wetype_enabled && item.wetype_dirty));
+
+      updateEditorMetaUI();
+      document.getElementById('view-list').classList.add('hidden');
+      document.getElementById('view-editor').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      lucide.createIcons();
+    }
+
+    function updateEditorMetaUI() {
+      const folder = document.getElementById('ed-folder').value;
+      const id = document.getElementById('ed-id').value.trim() || 'untitled';
+      const shortcut = document.getElementById('ed-shortcut').value.trim();
+      const body = document.getElementById('ed-body').value;
+      document.getElementById('meta-summary').textContent = `${folder}${shortcut ? ' · ' + shortcut : ''}`;
+      document.getElementById('ed-path-preview').textContent = `路径：prompts/${folder}/${id}.md`;
+      document.getElementById('ed-char-count').textContent = `${body.length} 字`;
+
+      const vars = extractVars(body);
+      const bar = document.getElementById('ed-vars-bar');
+      const list = document.getElementById('ed-vars-list');
+      if (vars.length > 0) {
+        bar.classList.remove('hidden');
+        list.innerHTML = vars.map(v => `<span class="var-chip">${escapeHtml(v)}</span>`).join('');
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
+
+    async function saveEditorPrompt() {
+      const title = document.getElementById('ed-title').value.trim();
+      const rawId = document.getElementById('ed-id').value.trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+      const folder = document.getElementById('ed-folder').value;
+      const shortcut = document.getElementById('ed-shortcut').value.trim();
+      const tags = document.getElementById('ed-tags').value.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+      const platforms = [...document.querySelectorAll('.ed-plat:checked')].map(cb => cb.value);
+      const wetypeEnabled = document.getElementById('ed-wetype-enabled').checked;
+      const body = document.getElementById('ed-body').value.trim();
+
+      if (!title) { showToast('请填写提示词标题'); return; }
+      if (!rawId) { showToast('请填写合法的英文文件名 ID'); return; }
+      if (!body) { showToast('提示词正文不能为空'); return; }
+
+      const existing = state.prompts.find(x => x.id === state.editingId);
+      const bodyChanged = !existing || existing.body.trim() !== body;
+      const now = new Date().toISOString();
+
+      const updated = {
+        id: rawId,
+        folder,
+        title,
+        shortcut: shortcut && !shortcut.startsWith('/') ? '/' + shortcut : shortcut,
+        platforms,
+        tags,
+        wetype_enabled: wetypeEnabled,
+        wetype_dirty: wetypeEnabled ? (bodyChanged ? true : Boolean(existing && existing.wetype_dirty)) : false,
+        updated_at: now,
+        body,
+        history: existing && Array.isArray(existing.history) ? existing.history : []
+      };
+
+      // Record local snapshot for demo mode
+      if (bodyChanged) {
+        updated.history.unshift({
+          sha: 'local-' + Date.now().toString().slice(-4),
+          date: now.slice(0, 16).replace('T', ' '),
+          message: state.isNew ? '新建提示词' : '更新正文内容',
+          body
+        });
+      }
+
+      if (state.isNew) {
+        if (state.prompts.some(x => x.id === rawId)) {
+          showToast('该文件名 ID 已存在，请更换一个');
+          return;
+        }
+        state.prompts.unshift(updated);
+      } else {
+        const oldPath = existing ? getPromptPath(existing) : null;
+        const idx = state.prompts.findIndex(x => x.id === state.editingId);
+        if (idx >= 0) state.prompts[idx] = updated;
+
+        if (isGitHubConnected() && oldPath && oldPath !== getPromptPath(updated)) {
+          try { await ghDeleteFile(oldPath, `refactor: move ${oldPath} to ${getPromptPath(updated)}`); } catch (e) {}
+        }
+      }
+
+      saveLocalPrompts();
+
+      if (isGitHubConnected()) {
+        setSyncing(true);
+        try {
+          const msg = `${state.isNew ? 'feat' : 'update'}(${updated.id}): ${updated.title}`;
+          await ghPutFile(getPromptPath(updated), toMarkdown(updated), msg);
+          await ghWriteIndexJson(`chore: update index.json for ${updated.id}`);
+          showToast('已提交到 GitHub 私有仓库');
+        } catch (e) {
+          showToast('本地已暂存，GitHub 提交失败：' + e.message);
+        } finally {
+          setSyncing(false);
+        }
+      } else {
+        showToast(updated.wetype_dirty ? '已保存（已标记待同步至微信输入法）' : '已保存到本地演示库');
+      }
+
+      backToList();
+    }
+
+    function backToList() {
+      document.getElementById('view-editor').classList.add('hidden');
+      document.getElementById('view-list').classList.remove('hidden');
+      renderList();
+    }
+
+    // ---------- History & Rollback ----------
+    async function openHistoryModal() {
+      const item = state.prompts.find(x => x.id === state.editingId);
+      if (!item) return;
+      const listEl = document.getElementById('history-list');
+      listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">正在加载版本历史...</div>`;
+      openModal('modal-history');
+
+      if (isGitHubConnected()) {
+        try {
+          const path = getPromptPath(item);
+          const branch = state.config.branch || 'main';
+          const commits = await ghFetch(`/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(branch)}&per_page=10`);
+          if (!commits || commits.length === 0) {
+            listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">暂无 Git 提交记录</div>`;
+            return;
+          }
+          listEl.innerHTML = commits.map(c => `
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(c.commit.message)}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml((c.commit.author.date || '').slice(0, 16).replace('T', ' '))} · <span class="font-mono">${c.sha.slice(0, 7)}</span></div>
+              </div>
+              <button data-gh-sha="${c.sha}" class="btn-gh-rollback px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0">恢复</button>
+            </div>
+          `).join('');
+          listEl.querySelectorAll('.btn-gh-rollback').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              try {
+                const f = await ghGetFile(path, btn.dataset.ghSha);
+                const parsed = parseMarkdown(base64ToUtf8(f.content), path);
+                document.getElementById('ed-body').value = parsed.body;
+                updateEditorMetaUI();
+                closeModal('modal-history');
+                showToast('已加载该历史版本正文，点击保存即可覆盖');
+              } catch (e) {
+                showToast('读取历史版本失败：' + e.message);
+              }
+            });
+          });
+        } catch (e) {
+          listEl.innerHTML = `<div class="text-center py-6 text-xs text-rose-500">读取失败：${escapeHtml(e.message)}</div>`;
+        }
+      } else {
+        const hist = item.history || [];
+        if (hist.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">暂无历史快照，修改保存后会自动记录</div>`;
+          return;
+        }
+        listEl.innerHTML = hist.map((h, idx) => `
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(h.message)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(h.date)} · ${escapeHtml(h.sha)}</div>
+            </div>
+            <button data-local-idx="${idx}" class="btn-local-rollback px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0">恢复</button>
+          </div>
+        `).join('');
+        listEl.querySelectorAll('.btn-local-rollback').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const snap = hist[Number(btn.dataset.localIdx)];
+            if (snap) {
+              document.getElementById('ed-body').value = snap.body;
+              updateEditorMetaUI();
+              closeModal('modal-history');
+              showToast('已恢复该快照正文，点击保存生效');
+            }
+          });
+        });
+      }
+    }
+
+    // ---------- Modals ----------
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    // ---------- Event Bindings ----------
+    document.getElementById('btn-new-prompt').addEventListener('click', () => openEditor(null));
+    document.getElementById('btn-back-list').addEventListener('click', backToList);
+    document.getElementById('btn-save-prompt').addEventListener('click', saveEditorPrompt);
+    document.getElementById('btn-sync-now').addEventListener('click', ghSyncFromRepo);
+    document.getElementById('btn-filter-dirty').addEventListener('click', () => {
+      state.filter = 'dirty';
+      renderList();
+    });
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      document.getElementById('search-clear').classList.toggle('hidden', !state.search);
+      renderList();
+    });
+    document.getElementById('search-clear').addEventListener('click', () => {
+      state.search = '';
+      document.getElementById('search-input').value = '';
+      document.getElementById('search-clear').classList.add('hidden');
+      renderList();
+    });
+
+    // Editor live updates
+    ['ed-folder', 'ed-id', 'ed-shortcut', 'ed-body'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateEditorMetaUI);
+    });
+    document.getElementById('btn-toggle-meta').addEventListener('click', () => {
+      state.metaCollapsed = !state.metaCollapsed;
+      document.getElementById('meta-body').classList.toggle('hidden', state.metaCollapsed);
+      document.getElementById('meta-chevron').classList.toggle('-rotate-90', state.metaCollapsed);
+    });
+
+    // Quick insert buttons
+    document.querySelectorAll('.ins-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ta = document.getElementById('ed-body');
+        const snippet = btn.dataset.insert;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+        ta.focus();
+        ta.selectionStart = ta.selectionEnd = start + snippet.length;
+        updateEditorMetaUI();
+      });
+    });
+
+    document.getElementById('btn-ed-copy').addEventListener('click', () => {
+      copyText(document.getElementById('ed-body').value.trim());
+      showToast('已复制纯正文');
+    });
+    document.getElementById('btn-ed-copy-sync').addEventListener('click', () => {
+      if (state.editingId) markWeTypeSyncedAndCopy(state.editingId);
+    });
+
+    // Delete modal
+    document.getElementById('btn-delete-prompt').addEventListener('click', () => {
+      const item = state.prompts.find(x => x.id === state.editingId);
+      if (!item) return;
+      document.getElementById('delete-desc').textContent = `确定删除「${item.title}」（${getPromptPath(item)}）吗？`;
+      openModal('modal-delete');
+    });
+    document.getElementById('btn-cancel-delete').addEventListener('click', () => closeModal('modal-delete'));
+    document.getElementById('btn-confirm-delete').addEventListener('click', async () => {
+      const item = state.prompts.find(x => x.id === state.editingId);
+      closeModal('modal-delete');
+      if (!item) return;
+      state.prompts = state.prompts.filter(x => x.id !== item.id);
+      saveLocalPrompts();
+      if (isGitHubConnected()) {
+        setSyncing(true);
+        try {
+          await ghDeleteFile(getPromptPath(item), `chore: delete ${item.id}`);
+          await ghWriteIndexJson(`chore: remove ${item.id} from index.json`);
+          showToast('已从 GitHub 仓库删除');
+        } catch (e) {
+          showToast('GitHub 删除失败：' + e.message);
+        } finally {
+          setSyncing(false);
+        }
+      } else {
+        showToast('已删除提示词');
+      }
+      backToList();
+    });
+
+    // Settings modal
+    document.getElementById('btn-open-settings').addEventListener('click', () => {
+      document.getElementById('cfg-owner').value = state.config.owner || '';
+      document.getElementById('cfg-repo').value = state.config.repo || '';
+      document.getElementById('cfg-branch').value = state.config.branch || 'main';
+      document.getElementById('cfg-token').value = state.config.token || '';
+      openModal('modal-settings');
+    });
+    document.getElementById('close-settings').addEventListener('click', () => closeModal('modal-settings'));
+    document.getElementById('btn-save-cfg').addEventListener('click', async () => {
+      state.config.owner = document.getElementById('cfg-owner').value.trim();
+      state.config.repo = document.getElementById('cfg-repo').value.trim();
+      state.config.branch = document.getElementById('cfg-branch').value.trim() || 'main';
+      state.config.token = document.getElementById('cfg-token').value.trim();
+      saveConfig();
+      updateModeBadge();
+      closeModal('modal-settings');
+      if (isGitHubConnected()) {
+        await ghSyncFromRepo();
+      } else {
+        showToast('配置未完整填写，保持本地演示模式');
+      }
+    });
+    document.getElementById('btn-rebuild-index').addEventListener('click', ghRebuildIndexFromTree);
+    document.getElementById('btn-disconnect-gh').addEventListener('click', () => {
+      state.config = { owner: '', repo: '', branch: 'main', token: '' };
+      saveConfig();
+      closeModal('modal-settings');
+      renderList();
+      showToast('已切换回本地演示模式');
+    });
+
+    // History modal
+    document.getElementById('btn-history').addEventListener('click', openHistoryModal);
+    document.getElementById('close-history').addEventListener('click', () => closeModal('modal-history'));
+
+    // Init
+    loadLocal();
+    renderList();
+    lucide.createIcons();
+
+    /* PWA_SW_START */
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    /* PWA_SW_END */
+  </script>
+</body>
+</html>

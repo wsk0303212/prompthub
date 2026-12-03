@@ -1,0 +1,76 @@
+{
+  "updated_at": "2026-12-03T09:05:00+08:00",
+  "prompts": [
+    {
+      "id": "arch-review",
+      "folder": "codex",
+      "path": "prompts/codex/arch-review.md",
+      "title": "代码架构评审与风险排查",
+      "shortcut": "/cr",
+      "platforms": [
+        "codex",
+        "gemini"
+      ],
+      "tags": [
+        "研发架构",
+        "代码审查"
+      ],
+      "wetype_enabled": true,
+      "wetype_dirty": false,
+      "updated_at": "2026-12-03T08:30:00+08:00"
+    },
+    {
+      "id": "first-principles",
+      "folder": "gemini",
+      "path": "prompts/gemini/first-principles.md",
+      "title": "第一性原理拆解复杂需求",
+      "shortcut": "/fp",
+      "platforms": [
+        "gemini",
+        "codex"
+      ],
+      "tags": [
+        "产品设计",
+        "第一性原理"
+      ],
+      "wetype_enabled": true,
+      "wetype_dirty": false,
+      "updated_at": "2026-12-03T08:45:00+08:00"
+    },
+    {
+      "id": "codex-bug-triage",
+      "folder": "codex",
+      "path": "prompts/codex/codex-bug-triage.md",
+      "title": "Codex 根因定位与最小修复",
+      "shortcut": "/fix",
+      "platforms": [
+        "codex"
+      ],
+      "tags": [
+        "排错",
+        "Codex"
+      ],
+      "wetype_enabled": false,
+      "wetype_dirty": false,
+      "updated_at": "2026-12-02T19:20:00+08:00"
+    },
+    {
+      "id": "client-reply",
+      "folder": "common",
+      "path": "prompts/common/client-reply.md",
+      "title": "全屋智能客户异议高情商回复",
+      "shortcut": "/kf",
+      "platforms": [
+        "wechat",
+        "gemini"
+      ],
+      "tags": [
+        "客户沟通",
+        "全屋智能"
+      ],
+      "wetype_enabled": true,
+      "wetype_dirty": false,
+      "updated_at": "2026-12-02T14:10:00+08:00"
+    }
+  ]
+}
