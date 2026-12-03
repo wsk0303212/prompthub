@@ -53,6 +53,10 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* 关掉 type=search 的原生清除按钮，避免和自绘的 × 重叠 */
+    input[type="search"]::-webkit-search-cancel-button,
+    input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+    input[type="search"] { -webkit-appearance: none; appearance: none; }
     .var-chip {
       background: #e0e7ff;
       color: #3730a3;
@@ -122,7 +126,7 @@
       <div class="bg-white rounded-2xl border border-slate-200/80 p-3 space-y-2.5 shadow-2xs">
         <div class="relative">
           <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-          <input id="search-input" type="text" placeholder="搜索标题、正文、/短码或标签..." class="w-full pl-9 pr-8 py-2 bg-slate-100 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/25 border border-transparent focus:border-indigo-300 transition" />
+          <input id="search-input" type="search" name="prompthub-q" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="搜索提示词" placeholder="搜索标题、正文、/短码或标签..." class="w-full pl-9 pr-8 py-2 bg-slate-100 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/25 border border-transparent focus:border-indigo-300 transition" />
           <button id="search-clear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
@@ -183,11 +187,11 @@
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div class="sm:col-span-2">
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">提示词标题</label>
-              <input id="ed-title" type="text" placeholder="例如：代码架构评审与风险排查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
+              <input id="ed-title" name="ed-title" autocomplete="off" type="text" placeholder="例如：代码架构评审与风险排查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">微信输入法短码</label>
-              <input id="ed-shortcut" type="text" placeholder="/cr" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+              <input id="ed-shortcut" name="ed-shortcut" autocomplete="off" type="text" placeholder="/cr" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
             </div>
           </div>
 
@@ -202,11 +206,11 @@
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">文件名 ID（英文/短横线）</label>
-              <input id="ed-id" type="text" placeholder="arch-review" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+              <input id="ed-id" name="ed-id" autocomplete="off" type="text" placeholder="arch-review" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">标签（逗号分隔）</label>
-              <input id="ed-tags" type="text" placeholder="研发架构, 代码审查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
+              <input id="ed-tags" name="ed-tags" autocomplete="off" type="text" placeholder="研发架构, 代码审查" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
             </div>
           </div>
 
@@ -245,7 +249,7 @@
           <span id="ed-char-count" class="text-[11px] text-slate-400 shrink-0">0 字</span>
         </div>
 
-        <textarea id="ed-body" rows="12" placeholder="在这里编写纯净的提示词正文（无需写 YAML 头部，保存时会自动生成标准 Markdown Frontmatter）..." class="w-full p-4 text-sm text-slate-800 leading-relaxed outline-none resize-y min-h-[260px] font-normal"></textarea>
+        <textarea id="ed-body" name="ed-body" autocomplete="off" rows="12" placeholder="在这里编写纯净的提示词正文（无需写 YAML 头部，保存时会自动生成标准 Markdown Frontmatter）..." class="w-full p-4 text-sm text-slate-800 leading-relaxed outline-none resize-y min-h-[260px] font-normal"></textarea>
 
         <!-- Detected Variables Strip -->
         <div id="ed-vars-bar" class="hidden px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
@@ -286,22 +290,22 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">GitHub 用户名 (Owner)</label>
-            <input id="cfg-owner" type="text" placeholder="your-username" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+            <input id="cfg-owner" name="cfg-owner" autocomplete="off" spellcheck="false" type="text" placeholder="your-username" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">仓库名 (Repo)</label>
-            <input id="cfg-repo" type="text" placeholder="my-prompts" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+            <input id="cfg-repo" name="cfg-repo" autocomplete="off" spellcheck="false" type="text" placeholder="my-prompts" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
           </div>
         </div>
 
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">分支 (Branch)</label>
-          <input id="cfg-branch" type="text" value="main" placeholder="main" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          <input id="cfg-branch" name="cfg-branch" autocomplete="off" spellcheck="false" type="text" value="main" placeholder="main" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
         </div>
 
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fine-grained PAT（可留空，留空即只读）</label>
-          <input id="cfg-token" type="password" placeholder="github_pat_xxxxxxxx... 不填也能浏览" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          <input id="cfg-token" name="cfg-token" autocomplete="new-password" spellcheck="false" type="password" placeholder="github_pat_xxxxxxxx... 不填也能浏览" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
           <p class="text-[10px] text-slate-400 mt-1">只读看图不需要 Token；新建/编辑/删除才需要 Contents 读写权限</p>
         </div>
 
@@ -1639,7 +1643,26 @@
 
     // Init
     loadLocal();
+    // 浏览器（手机端尤甚）会把上次输过的内容自动填回搜索框，输入事件还会触发过滤，
+    // 表现为「一打开就带着上次的词、列表空着」。开屏时强制把输入框拉回 state.search。
+    function resetSearchBox() {
+      const inp = document.getElementById('search-input');
+      if (!inp) return;
+      if (inp.value !== state.search) inp.value = state.search;
+      if (!state.search) inp.value = '';
+      document.getElementById('search-clear').classList.toggle('hidden', !state.search);
+    }
+    state.search = '';
+    let userTouchedSearch = false;
+    ['keydown', 'pointerdown', 'paste', 'compositionstart'].forEach((ev) => {
+      document.getElementById('search-input').addEventListener(ev, () => { userTouchedSearch = true; }, { passive: true });
+    });
+    resetSearchBox();
     renderList();
+    // 自动填充常在 load 之后才写值，用户没碰过输入框就再清一次
+    setTimeout(() => { if (!userTouchedSearch && state.search) { state.search = ''; resetSearchBox(); renderList(); } }, 600);
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { state.search = ''; resetSearchBox(); renderList(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resetSearchBox(); });
     lucide.createIcons();
     // 配过仓库就静默拉一次，手机上打开即最新
     if (isRepoConfigured()) ghSyncFromRepo(true);
