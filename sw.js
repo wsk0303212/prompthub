@@ -1,5 +1,6 @@
-const CACHE_NAME = 'prompthub-shell-v5';
-const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './vendor/tailwind-3.4.17.js', './vendor/lucide-0.460.0.min.js', './vendor/pinyin-initials.js'];
+const CACHE_NAME = 'prompthub-shell-v6';
+// 首屏只剩 index.html（Tailwind CSS 与图标已内联），拼音表按需加载
+const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)));
@@ -21,7 +22,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // api.github.com 等第三方请求不接管
+  if (url.origin !== self.location.origin) return; // api.github.com / raw.githubusercontent.com 不接管
 
   e.respondWith(
     caches.match(req).then((hit) => {

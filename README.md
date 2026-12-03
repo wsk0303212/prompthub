@@ -3,7 +3,7 @@
 专为「手机 + Windows + Codex / Gemini + 微信输入法」设计的零后端提示词编辑与管理中心。
 
 - 零后端：所有数据就是仓库里的 `prompts/**/*.md`，frontmatter 存元信息，没有需要手工维护的索引文件
-- 零构建：`index.html` 单文件跑起来，不需要 npm install；两个第三方库已本地化在 `vendor/`
+- 单请求首屏：Tailwind CSS 与图标已内联进 `index.html`，首屏只有 1 个请求（跨境链路上一次往返 3~6 秒，少一个请求就少几秒）
 - 多端同步：手机 PWA 与 Windows 上的 Codex / Gemini 读同一份 Markdown
 - 开源协议：MIT
 
@@ -72,11 +72,21 @@ prompts/
 ## 目录结构
 
 ```
-index.html          单文件 PWA（列表 / 编辑 / 设置，全部内联）
+index.html          单文件 PWA（列表 / 编辑 / 设置 / 样式 / 图标，全部内联）
 prompts/<folder>/*.md   提示词正文 + frontmatter 元信息
 manifest.json sw.js icon.svg    PWA 安装与离线所需
-vendor/             Tailwind 3.4.17 与 Lucide 0.460.0（本地化，不走 CDN）
+vendor/tailwind.css  Tailwind 3.4.17 预编译产物（源文件，build 时内联进 index.html）
+vendor/icons.js      Lucide 精简版，只含用到的 18 个图标（4KB，替代 356KB 全量库）
+vendor/pinyin-initials.js  20992 字拼音首字母表（21KB，首次用拼音搜索才加载）
+scripts/build.mjs    把上面两个文件内联回 index.html
 .nojekyll           让 Pages 跳过 Jekyll 处理
+```
+
+改了 `index.html` 里的 class 后，需要重新生成 CSS 并内联：
+
+```bash
+npx tailwindcss -c tailwind.config.js -i in.css -o vendor/tailwind.css --minify
+node scripts/build.mjs
 ```
 
 ## 本地预览
