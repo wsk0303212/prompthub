@@ -16,32 +16,33 @@
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
 | 前端外壳 | `index.html` + `manifest.json` + `sw.js` + `icon.svg` | 纯静态，无后端、无构建 |
-| 数据 | `prompts/<folder>/*.md` + `index.json` | Markdown 即数据，Git 即数据库 |
+| 数据 | `prompts/<folder>/*.md` | Markdown 即数据，frontmatter 存元信息，Git 即数据库 |
 | 部署 | GitHub Pages（`main` 分支根目录） | 推送即上线，约 30 秒生效 |
 
-页面本身不保存任何密钥，GitHub Token 只存在你自己浏览器的 `localStorage` 里。
+页面不保存任何密钥；只有你想在手机上编辑时，才需要把 GitHub Token 存进本机浏览器。**没有 `index.json` 这类需要手工维护的索引文件**——列表每次由 Git Tree 现场扫描生成。
 
 ## 使用
 
 ### 1. 安装到手机
 浏览器打开 <https://wsk0303212.github.io/prompthub/> → 分享菜单「添加到主屏幕」。
 
-### 2. 生成最小权限 Token（写入用）
-1. 打开 <https://github.com/settings/personal-access-tokens/new>（Token name 填 `prompthub-pwa`，Expiration 建议 90 天）
-2. Repository access → **Only select repositories** → 只勾 `prompthub`
-3. Permissions → Repository permissions → **Contents** 设为 **Read and write**，其余留空
-4. Generate token，复制 `github_pat_...`（只显示一次）
+### 2. 连接仓库（只读免 Token）
+右上角「仓库设置」→ Owner `wsk0303212`、Repo `prompthub`、Branch `main` →「保存配置并拉取仓库」。
 
-### 3. 连接仓库
-右上角「仓库设置」→ Owner `wsk0303212`、Repo `prompthub`、Branch `main`、粘贴 Token →「保存配置并拉取仓库」。
+仓库是公开的，**Token 留空即可只读浏览**，状态栏会显示「只读 · prompthub」。新建 / 编辑 / 删除才需要写权限。
 
-不填 Token 也可以只读浏览（仓库已公开）；只有新建 / 编辑 / 删除提示词才需要写权限。
+### 3. 需要写入时再生成 Token
+1. 打开 <https://github.com/settings/personal-access-tokens/new>（Token name 填 `prompthub-pwa`）
+2. Expiration 选 **Custom** 填一年（默认只有 30 天）
+3. Repository access → **Only select repositories** → 只勾 `prompthub`
+4. Permissions → Repository permissions → **Contents** 设为 **Read and write**，其余留空
+5. Generate token，复制 `github_pat_...`（只显示一次），粘回「仓库设置」
 
 ### 4. Windows 侧
 ```bash
 git clone https://github.com/wsk0303212/prompthub.git
 ```
-Codex / Gemini 可直接读取 `prompts/` 下的 `.md`。电脑端新增 `.md` 并 push 后，手机端「仓库设置」点 **「扫描重建 index.json」** 即可同步。
+Codex / Gemini 可直接读取 `prompts/` 下的 `.md`。电脑端新增或修改 `.md` 并 push 后，手机端打开就能看到，也可以点「同步」或「重新扫描仓库」手动拉取。
 
 ## 提示词怎么组织
 
@@ -54,14 +55,13 @@ prompts/
 └── common/     跨平台通用
 ```
 
-`index.json` 记录 id、标题、快捷指令、标签、适用平台和更新时间，供列表和搜索使用；改动正文后建议点一次「扫描重建」保持一致。
+带 `{{变量}}` 的提示词，点「复制正文」会先弹输入框让你填值，填完直接得到成品并复制；常用填法会按条目记住，下次自动带出。
 
 ## 目录结构
 
 ```
 index.html          单文件 PWA（列表 / 编辑 / 设置，全部内联）
-index.json          提示词索引（id、标题、快捷指令、标签、平台）
-prompts/<folder>/*.md   提示词正文
+prompts/<folder>/*.md   提示词正文 + frontmatter 元信息
 manifest.json sw.js icon.svg    PWA 安装与离线所需
 .nojekyll           让 Pages 跳过 Jekyll 处理
 ```

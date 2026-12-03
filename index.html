@@ -237,8 +237,8 @@
     <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
         <div>
-          <h2 class="text-sm font-bold text-slate-900">连接 GitHub 私有仓库</h2>
-          <p class="text-[11px] text-slate-500 mt-0.5">Token 仅保存在当前浏览器本地，直连 GitHub API</p>
+          <h2 class="text-sm font-bold text-slate-900">连接 GitHub 仓库</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">Token 只存本机浏览器；公开仓库可留空，仅只读</p>
         </div>
         <button id="close-settings" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -263,12 +263,13 @@
         </div>
 
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fine-grained PAT (需单仓库 Contents 读写权限)</label>
-          <input id="cfg-token" type="password" placeholder="github_pat_xxxxxxxx..." class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fine-grained PAT（可留空，留空即只读）</label>
+          <input id="cfg-token" type="password" placeholder="github_pat_xxxxxxxx... 不填也能浏览" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono outline-none focus:bg-white focus:border-indigo-400" />
+          <p class="text-[10px] text-slate-400 mt-1">只读看图不需要 Token；新建/编辑/删除才需要 Contents 读写权限</p>
         </div>
 
         <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] text-indigo-900 leading-relaxed">
-          <span class="font-semibold">Codex 联动提示：</span>在 Windows 上用 Codex 直接新增或修改 <code class="bg-white px-1 rounded">prompts/**/*.md</code> 并 push 后，点下方「重建索引」即可让手机端立即同步。
+          <span class="font-semibold">Codex 联动：</span>在 Windows 上用 Codex 改 <code class="bg-white px-1 rounded">prompts/**/*.md</code> 并 push 后，手机端打开或下拉「同步」即自动读取，无需维护索引文件。
         </div>
 
         <div class="flex flex-col gap-2 pt-1">
@@ -277,7 +278,7 @@
           </button>
           <div class="grid grid-cols-2 gap-2">
             <button id="btn-rebuild-index" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
-              扫描重建 index.json
+              重新扫描仓库
             </button>
             <button id="btn-disconnect-gh" class="py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">
               切回本地演示模式
@@ -288,7 +289,27 @@
     </div>
   </div>
 
-  <!-- HISTORY MODAL (Git Commits / Local Snapshots) -->
+  <!-- VARS FILL MODAL -->
+  <div id="modal-vars" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">填空后复制</h2>
+          <p id="vars-subtitle" class="text-[11px] text-slate-500 mt-0.5">填完直接得到可用文本</p>
+        </div>
+        <button id="close-vars" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="vars-form" class="p-5 space-y-3 overflow-y-auto"></div>
+      <div class="px-5 py-3 border-t border-slate-100 flex items-center gap-2">
+        <button id="btn-vars-cancel" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">取消</button>
+        <button id="btn-vars-copy" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">复制成品</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY MODAL (Git Commits) -->
   <div id="modal-history" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[80vh] flex flex-col">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -475,8 +496,13 @@
       return `prompts/${p.folder || 'common'}/${p.id}.md`;
     }
 
-    function isGitHubConnected() {
-      return Boolean(state.config.owner && state.config.repo && state.config.token);
+    function isRepoConfigured() {
+      return Boolean(state.config.owner && state.config.repo);
+    }
+
+    // 写入需要 Token；公开仓库的读取不需要
+    function canWrite() {
+      return isRepoConfigured() && Boolean(state.config.token);
     }
 
     // ---------- Local Storage ----------
@@ -511,18 +537,21 @@
     async function ghFetch(endpoint, options = {}) {
       const { owner, repo, token } = state.config;
       const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${endpoint}`;
-      const res = await fetch(url, {
-        ...options,
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-          ...(options.headers || {})
-        }
-      });
+      const headers = {
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      };
+      // 没有 Token 就不带 Authorization：公开仓库可匿名读，速率 60 次/小时
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(url, { ...options, headers });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        const err = new Error(errData.message || `GitHub API 错误 (${res.status})`);
+        let msg = errData.message || `GitHub API 错误 (${res.status})`;
+        if (res.status === 401) msg = 'Token 无效或已过期，请到「仓库设置」重新填写';
+        if (res.status === 403) msg = token ? 'Token 权限不足（需要该仓库的 Contents 读写）' : '只读模式，未填 Token 无法写入';
+        if (res.status === 404 && !token) msg = '读取失败：仓库不存在或为私有仓库（私有仓库需要 Token）';
+        const err = new Error(msg);
         err.status = res.status;
         throw err;
       }
@@ -563,85 +592,57 @@
       });
     }
 
-    async function ghSyncFromRepo() {
-      if (!isGitHubConnected()) {
-        showToast('当前为本地演示模式，请在「仓库设置」绑定 GitHub');
-        return;
-      }
-      setSyncing(true);
-      try {
-        const idxFile = await ghGetFile('index.json');
-        const idxData = JSON.parse(base64ToUtf8(idxFile.content));
-        const items = Array.isArray(idxData.prompts) ? idxData.prompts : [];
-        // Load bodies in parallel
-        const loaded = await Promise.all(items.map(async (meta) => {
-          try {
-            const f = await ghGetFile(meta.path || getPromptPath(meta));
-            return parseMarkdown(base64ToUtf8(f.content), meta.path);
-          } catch (e) {
-            return { ...meta, body: '' };
-          }
-        }));
-        state.prompts = loaded;
-        saveLocalPrompts();
-        renderList();
-        showToast(`已从 ${state.config.repo} 同步 ${loaded.length} 条提示词`);
-      } catch (e) {
-        if (e.status === 404) {
-          showToast('仓库尚无 index.json，请点「扫描重建」或新建第一条');
-        } else {
-          showToast('同步失败：' + e.message);
+    // 限制并发，避免手机端一次性打满连接
+    const FETCH_CONCURRENCY = 6;
+    async function mapWithLimit(items, limit, fn) {
+      const out = new Array(items.length);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(limit, items.length) || 0 }, async () => {
+        while (cursor < items.length) {
+          const i = cursor++;
+          out[i] = await fn(items[i], i);
         }
-      } finally {
-        setSyncing(false);
-      }
+      });
+      await Promise.all(workers);
+      return out;
     }
 
-    async function ghWriteIndexJson(commitMsg) {
-      const indexPayload = {
-        updated_at: new Date().toISOString(),
-        prompts: state.prompts.map(p => ({
-          id: p.id,
-          folder: p.folder,
-          path: getPromptPath(p),
-          title: p.title,
-          shortcut: p.shortcut,
-          platforms: p.platforms,
-          tags: p.tags,
-          wetype_enabled: p.wetype_enabled,
-          wetype_dirty: p.wetype_dirty,
-          updated_at: p.updated_at
-        }))
-      };
-      await ghPutFile('index.json', JSON.stringify(indexPayload, null, 2) + '\n', commitMsg || 'chore: update index.json');
-    }
-
-    async function ghRebuildIndexFromTree() {
-      if (!isGitHubConnected()) {
-        showToast('请先填写 GitHub 仓库配置');
-        return;
-      }
-      setSyncing(true);
-      try {
-        const branch = state.config.branch || 'main';
-        const treeRes = await ghFetch(`/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-        const mdFiles = (treeRes.tree || []).filter(n => n.type === 'blob' && /^prompts\/.+\.md$/i.test(n.path));
-        const loaded = await Promise.all(mdFiles.map(async (node) => {
+    // 直接从 Git Tree 扫描 prompts/**/*.md —— 不再依赖 index.json 这种需要手工维护的缓存
+    async function fetchRepoPrompts() {
+      const branch = state.config.branch || 'main';
+      const treeRes = await ghFetch(`/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      const mdFiles = (treeRes.tree || []).filter(n => n.type === 'blob' && /^prompts\/.+\.md$/i.test(n.path));
+      const loaded = await mapWithLimit(mdFiles, FETCH_CONCURRENCY, async (node) => {
+        try {
           const f = await ghGetFile(node.path, branch);
           return parseMarkdown(base64ToUtf8(f.content), node.path);
-        }));
+        } catch (e) {
+          return null;
+        }
+      });
+      return loaded.filter(Boolean);
+    }
+
+    async function ghSyncFromRepo(silent) {
+      if (!isRepoConfigured()) {
+        if (!silent) showToast('请先在「仓库设置」填写 Owner 与 Repo');
+        return;
+      }
+      setSyncing(true);
+      try {
+        const loaded = await fetchRepoPrompts();
         state.prompts = loaded;
-        await ghWriteIndexJson(`chore: rebuild index.json (${loaded.length} prompts)`);
         saveLocalPrompts();
         renderList();
-        closeModal('modal-settings');
-        showToast(`扫描重建完成：共同步 ${loaded.length} 条提示词`);
+        if (!silent) showToast(`已同步 ${loaded.length} 条提示词`);
       } catch (e) {
-        showToast('重建索引失败：' + e.message);
+        showToast('同步失败：' + e.message);
       } finally {
         setSyncing(false);
       }
     }
+
+    // index.json 已下线：列表一律由 fetchRepoPrompts() 现场扫描生成，不再双提交
 
     // ---------- UI Helpers ----------
     let toastTimer = null;
@@ -694,13 +695,82 @@
       return [...new Set([...(text || '').matchAll(/\{\{([^}]+)\}\}/g)].map(m => m[1].trim()))];
     }
 
+    // ---------- 变量填充：带 {{占位符}} 的提示词，先填再复制 ----------
+    let varsTarget = null;
+
+    function recalledVars(id) {
+      try {
+        const all = JSON.parse(localStorage.getItem('prompthub_vars_v1') || '{}');
+        return all[id] || {};
+      } catch (e) { return {}; }
+    }
+
+    function rememberVars(id, values) {
+      try {
+        const all = JSON.parse(localStorage.getItem('prompthub_vars_v1') || '{}');
+        all[id] = values;
+        localStorage.setItem('prompthub_vars_v1', JSON.stringify(all));
+      } catch (e) {}
+    }
+
+    function fillVars(body, values) {
+      return String(body || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (m, key) => {
+        const v = values[key];
+        return v && String(v).trim() ? String(v).trim() : m;
+      });
+    }
+
+    // 没有变量就直接复制；有变量则弹窗填值
+    function copyFilledPrompt(item) {
+      if (!item) return;
+      const vars = extractVars(item.body);
+      if (vars.length === 0) {
+        copyText(item.body);
+        showToast('已复制正文');
+        return;
+      }
+      openVarsModal(item.id, item.body);
+    }
+
+    function openVarsModal(promptId, body) {
+      const vars = extractVars(body);
+      if (vars.length === 0) { copyText(body); showToast('已复制正文'); return; }
+      varsTarget = { promptId, body };
+      const remembered = recalledVars(promptId);
+      document.getElementById('vars-subtitle').textContent = `共 ${vars.length} 个变量，留空的保持原样`;
+      document.getElementById('vars-form').innerHTML = vars.map(v => `
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">${escapeHtml(v)}</label>
+          <input data-var="${escapeHtml(v)}" type="text" value="${escapeHtml(remembered[v] || '')}"
+            placeholder="填写 ${escapeHtml(v)}"
+            class="var-input w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-indigo-400" />
+        </div>`).join('');
+      openModal('modal-vars');
+      const first = document.querySelector('#vars-form .var-input');
+      if (first) setTimeout(() => first.focus(), 60);
+    }
+
+    function copyFromVarsModal() {
+      if (!varsTarget) return;
+      const values = {};
+      document.querySelectorAll('#vars-form .var-input').forEach(inp => { values[inp.dataset.var] = inp.value; });
+      copyText(fillVars(varsTarget.body, values));
+      rememberVars(varsTarget.promptId, values);
+      closeModal('modal-vars');
+      showToast('已复制填好的成品');
+    }
+
     function updateModeBadge() {
       const badge = document.getElementById('mode-badge');
       const saveLabel = document.getElementById('btn-save-label');
-      if (isGitHubConnected()) {
+      if (canWrite()) {
         badge.textContent = `GitHub: ${state.config.repo}`;
         badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0';
         saveLabel.textContent = '保存并 Commit';
+      } else if (isRepoConfigured()) {
+        badge.textContent = `只读 · ${state.config.repo}`;
+        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 shrink-0';
+        saveLabel.textContent = '保存（本地暂存）';
       } else {
         badge.textContent = '本地演示模式';
         badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0';
@@ -820,10 +890,7 @@
       grid.querySelectorAll('.btn-card-copy').forEach(btn => {
         btn.addEventListener('click', () => {
           const item = state.prompts.find(x => x.id === btn.dataset.copy);
-          if (item) {
-            copyText(item.body);
-            showToast('已复制纯正文（已自动剥离 YAML 头部）');
-          }
+          if (item) copyFilledPrompt(item);
         });
       });
       grid.querySelectorAll('.btn-card-copy-sync').forEach(btn => {
@@ -836,23 +903,22 @@
     async function markWeTypeSyncedAndCopy(id) {
       const item = state.prompts.find(x => x.id === id);
       if (!item) return;
-      copyText(item.body);
       item.wetype_dirty = false;
       item.updated_at = new Date().toISOString();
       saveLocalPrompts();
-      if (isGitHubConnected()) {
+      copyFilledPrompt(item);
+      if (canWrite()) {
         setSyncing(true);
         try {
           await ghPutFile(getPromptPath(item), toMarkdown(item), `chore(${item.id}): mark wetype synced`);
-          await ghWriteIndexJson(`chore: update index after wetype sync (${item.id})`);
-          showToast('已复制纯正文，并同步更新 GitHub 状态');
+          showToast('已复制，并在 GitHub 标记为已同步');
         } catch (e) {
-          showToast('正文已复制，但 GitHub 提交失败：' + e.message);
+          showToast('已复制，但 GitHub 提交失败：' + e.message);
         } finally {
           setSyncing(false);
         }
       } else {
-        showToast('已复制纯正文，并标记为「微信输入法已同步」');
+        showToast('已复制，并标记为「微信输入法已同步」（仅本地）');
       }
       renderList();
       if (!document.getElementById('view-editor').classList.contains('hidden')) {
@@ -953,19 +1019,10 @@
         wetype_enabled: wetypeEnabled,
         wetype_dirty: wetypeEnabled ? (bodyChanged ? true : Boolean(existing && existing.wetype_dirty)) : false,
         updated_at: now,
-        body,
-        history: existing && Array.isArray(existing.history) ? existing.history : []
+        body
       };
 
-      // Record local snapshot for demo mode
-      if (bodyChanged) {
-        updated.history.unshift({
-          sha: 'local-' + Date.now().toString().slice(-4),
-          date: now.slice(0, 16).replace('T', ' '),
-          message: state.isNew ? '新建提示词' : '更新正文内容',
-          body
-        });
-      }
+      let oldPath = null;
 
       if (state.isNew) {
         if (state.prompts.some(x => x.id === rawId)) {
@@ -974,31 +1031,30 @@
         }
         state.prompts.unshift(updated);
       } else {
-        const oldPath = existing ? getPromptPath(existing) : null;
+        oldPath = existing ? getPromptPath(existing) : null;
         const idx = state.prompts.findIndex(x => x.id === state.editingId);
         if (idx >= 0) state.prompts[idx] = updated;
-
-        if (isGitHubConnected() && oldPath && oldPath !== getPromptPath(updated)) {
-          try { await ghDeleteFile(oldPath, `refactor: move ${oldPath} to ${getPromptPath(updated)}`); } catch (e) {}
-        }
       }
 
       saveLocalPrompts();
 
-      if (isGitHubConnected()) {
+      if (canWrite()) {
         setSyncing(true);
         try {
           const msg = `${state.isNew ? 'feat' : 'update'}(${updated.id}): ${updated.title}`;
           await ghPutFile(getPromptPath(updated), toMarkdown(updated), msg);
-          await ghWriteIndexJson(`chore: update index.json for ${updated.id}`);
-          showToast('已提交到 GitHub 私有仓库');
+          // 改名/换目录：先写新文件成功，再删旧文件，避免中途失败把内容弄丢
+          if (oldPath && oldPath !== getPromptPath(updated)) {
+            try { await ghDeleteFile(oldPath, `refactor: remove ${oldPath}`); } catch (e) {}
+          }
+          showToast('已提交到 GitHub');
         } catch (e) {
-          showToast('本地已暂存，GitHub 提交失败：' + e.message);
+          showToast('已暂存本地，提交失败：' + e.message);
         } finally {
           setSyncing(false);
         }
       } else {
-        showToast(updated.wetype_dirty ? '已保存（已标记待同步至微信输入法）' : '已保存到本地演示库');
+        showToast(isRepoConfigured() ? '只读模式：已暂存本地，填 Token 后可提交' : '已保存到本地演示库');
       }
 
       backToList();
@@ -1010,7 +1066,17 @@
       renderList();
     }
 
-    // ---------- History & Rollback ----------
+    // ---------- History & Rollback（直接读 Git 提交，公开仓库无需 Token） ----------
+    function lineStats(current, target) {
+      const split = s => String(s || '').split('\n');
+      const tally = arr => arr.reduce((m, l) => (m[l] = (m[l] || 0) + 1, m), {});
+      const a = tally(split(current)), b = tally(split(target));
+      let added = 0, removed = 0;
+      Object.keys(b).forEach(k => { const d = b[k] - (a[k] || 0); if (d > 0) added += d; });
+      Object.keys(a).forEach(k => { const d = a[k] - (b[k] || 0); if (d > 0) removed += d; });
+      return { added, removed };
+    }
+
     async function openHistoryModal() {
       const item = state.prompts.find(x => x.id === state.editingId);
       if (!item) return;
@@ -1018,67 +1084,47 @@
       listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">正在加载版本历史...</div>`;
       openModal('modal-history');
 
-      if (isGitHubConnected()) {
-        try {
-          const path = getPromptPath(item);
-          const branch = state.config.branch || 'main';
-          const commits = await ghFetch(`/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(branch)}&per_page=10`);
-          if (!commits || commits.length === 0) {
-            listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">暂无 Git 提交记录</div>`;
-            return;
-          }
-          listEl.innerHTML = commits.map(c => `
-            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(c.commit.message)}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml((c.commit.author.date || '').slice(0, 16).replace('T', ' '))} · <span class="font-mono">${c.sha.slice(0, 7)}</span></div>
-              </div>
-              <button data-gh-sha="${c.sha}" class="btn-gh-rollback px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0">恢复</button>
-            </div>
-          `).join('');
-          listEl.querySelectorAll('.btn-gh-rollback').forEach(btn => {
-            btn.addEventListener('click', async () => {
-              try {
-                const f = await ghGetFile(path, btn.dataset.ghSha);
-                const parsed = parseMarkdown(base64ToUtf8(f.content), path);
-                document.getElementById('ed-body').value = parsed.body;
-                updateEditorMetaUI();
-                closeModal('modal-history');
-                showToast('已加载该历史版本正文，点击保存即可覆盖');
-              } catch (e) {
-                showToast('读取历史版本失败：' + e.message);
-              }
-            });
-          });
-        } catch (e) {
-          listEl.innerHTML = `<div class="text-center py-6 text-xs text-rose-500">读取失败：${escapeHtml(e.message)}</div>`;
-        }
-      } else {
-        const hist = item.history || [];
-        if (hist.length === 0) {
-          listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">暂无历史快照，修改保存后会自动记录</div>`;
+      if (!isRepoConfigured()) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">填写 Owner / Repo 后即可查看 Git 历史（只读，不需要 Token）</div>`;
+        return;
+      }
+
+      const path = getPromptPath(item);
+      const branch = state.config.branch || 'main';
+      const currentBody = document.getElementById('ed-body').value || item.body || '';
+
+      try {
+        const commits = await ghFetch(`/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(branch)}&per_page=10`);
+        if (!commits || commits.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">暂无 Git 提交记录</div>`;
           return;
         }
-        listEl.innerHTML = hist.map((h, idx) => `
+        listEl.innerHTML = commits.map(c => `
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(h.message)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(h.date)} · ${escapeHtml(h.sha)}</div>
+              <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(c.commit.message)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml((c.commit.author.date || '').slice(0, 16).replace('T', ' '))} · <span class="font-mono">${c.sha.slice(0, 7)}</span></div>
             </div>
-            <button data-local-idx="${idx}" class="btn-local-rollback px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0">恢复</button>
+            <button data-gh-sha="${c.sha}" class="btn-gh-rollback px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0">载入</button>
           </div>
         `).join('');
-        listEl.querySelectorAll('.btn-local-rollback').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const snap = hist[Number(btn.dataset.localIdx)];
-            if (snap) {
-              document.getElementById('ed-body').value = snap.body;
+        listEl.querySelectorAll('.btn-gh-rollback').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            try {
+              const f = await ghGetFile(path, btn.dataset.ghSha);
+              const parsed = parseMarkdown(base64ToUtf8(f.content), path);
+              const d = lineStats(currentBody, parsed.body);
+              document.getElementById('ed-body').value = parsed.body;
               updateEditorMetaUI();
               closeModal('modal-history');
-              showToast('已恢复该快照正文，点击保存生效');
+              showToast(`已载入该版本（相对当前 +${d.added}/-${d.removed} 行），确认后点保存`);
+            } catch (e) {
+              showToast('读取历史版本失败：' + e.message);
             }
           });
         });
+      } catch (e) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs text-rose-500">读取失败：${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -1090,7 +1136,7 @@
     document.getElementById('btn-new-prompt').addEventListener('click', () => openEditor(null));
     document.getElementById('btn-back-list').addEventListener('click', backToList);
     document.getElementById('btn-save-prompt').addEventListener('click', saveEditorPrompt);
-    document.getElementById('btn-sync-now').addEventListener('click', ghSyncFromRepo);
+    document.getElementById('btn-sync-now').addEventListener('click', () => ghSyncFromRepo());
     document.getElementById('btn-filter-dirty').addEventListener('click', () => {
       state.filter = 'dirty';
       renderList();
@@ -1133,11 +1179,20 @@
     });
 
     document.getElementById('btn-ed-copy').addEventListener('click', () => {
-      copyText(document.getElementById('ed-body').value.trim());
-      showToast('已复制纯正文');
+      const text = document.getElementById('ed-body').value.trim();
+      if (!text) { showToast('正文还是空的'); return; }
+      copyFilledPrompt({ id: state.editingId || 'draft', body: text });
     });
     document.getElementById('btn-ed-copy-sync').addEventListener('click', () => {
       if (state.editingId) markWeTypeSyncedAndCopy(state.editingId);
+    });
+
+    // Vars modal
+    document.getElementById('close-vars').addEventListener('click', () => closeModal('modal-vars'));
+    document.getElementById('btn-vars-cancel').addEventListener('click', () => closeModal('modal-vars'));
+    document.getElementById('btn-vars-copy').addEventListener('click', copyFromVarsModal);
+    document.getElementById('vars-form').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); copyFromVarsModal(); }
     });
 
     // Delete modal
@@ -1154,19 +1209,18 @@
       if (!item) return;
       state.prompts = state.prompts.filter(x => x.id !== item.id);
       saveLocalPrompts();
-      if (isGitHubConnected()) {
+      if (canWrite()) {
         setSyncing(true);
         try {
           await ghDeleteFile(getPromptPath(item), `chore: delete ${item.id}`);
-          await ghWriteIndexJson(`chore: remove ${item.id} from index.json`);
-          showToast('已从 GitHub 仓库删除');
+          showToast('已从仓库删除');
         } catch (e) {
-          showToast('GitHub 删除失败：' + e.message);
+          showToast('本地已删除，远端删除失败：' + e.message);
         } finally {
           setSyncing(false);
         }
       } else {
-        showToast('已删除提示词');
+        showToast(isRepoConfigured() ? '本地已删除（只读模式，仓库文件未动）' : '已删除提示词');
       }
       backToList();
     });
@@ -1188,13 +1242,16 @@
       saveConfig();
       updateModeBadge();
       closeModal('modal-settings');
-      if (isGitHubConnected()) {
+      if (isRepoConfigured()) {
         await ghSyncFromRepo();
       } else {
-        showToast('配置未完整填写，保持本地演示模式');
+        showToast('填了 Owner + Repo 才能拉取，当前保持本地演示模式');
       }
     });
-    document.getElementById('btn-rebuild-index').addEventListener('click', ghRebuildIndexFromTree);
+    document.getElementById('btn-rebuild-index').addEventListener('click', async () => {
+      closeModal('modal-settings');
+      await ghSyncFromRepo();
+    });
     document.getElementById('btn-disconnect-gh').addEventListener('click', () => {
       state.config = { owner: '', repo: '', branch: 'main', token: '' };
       saveConfig();
@@ -1211,6 +1268,8 @@
     loadLocal();
     renderList();
     lucide.createIcons();
+    // 配过仓库就静默拉一次，手机上打开即最新
+    if (isRepoConfigured()) ghSyncFromRepo(true);
 
     /* PWA_SW_START */
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
