@@ -2,12 +2,24 @@
 
 专为「手机 + Windows + Codex / Gemini + 微信输入法」设计的零后端提示词编辑与管理中心。
 
-- 零后端：所有数据就是仓库里的 `prompts/**/*.md`，`index.json` 只存元信息
-- 零构建：`index.html` 单文件跑起来，不需要 npm install
+- 零后端：所有数据就是仓库里的 `prompts/**/*.md`，frontmatter 存元信息，没有需要手工维护的索引文件
+- 零构建：`index.html` 单文件跑起来，不需要 npm install；两个第三方库已本地化在 `vendor/`
 - 多端同步：手机 PWA 与 Windows 上的 Codex / Gemini 读同一份 Markdown
 - 开源协议：MIT
 
 **在线使用：<https://wsk0303212.github.io/prompthub/>**（手机浏览器打开后「添加到主屏幕」即可当 App 用）
+
+## 功能一览
+
+| 功能 | 说明 |
+| --- | --- |
+| 填空后复制 | 带 `{{变量}}` 的提示词点「复制正文」先弹输入框，填完直接得到成品；填过的值按条目记住 |
+| 只读模式 | 公开仓库不填 Token 也能浏览，状态栏显示「只读 · 仓库名」 |
+| 标签筛选 + 收藏 | 标签可点选筛选，星标收藏自动置顶 |
+| 常用排序 | 右上角在「最近更新 / 最常用」之间切换，按复制次数排序 |
+| 版本回滚 | 读 Git 提交记录，载入前先看逐行 diff（+/- 着色） |
+| 常用语导出 | 一次性导出「短码 + 正文」清单，代替逐条粘贴进微信输入法 |
+| 条件同步 | 带 ETag 的增量请求，未变更的文件命中 304 不消耗 API 额度 |
 
 ## 架构
 
@@ -63,6 +75,7 @@ prompts/
 index.html          单文件 PWA（列表 / 编辑 / 设置，全部内联）
 prompts/<folder>/*.md   提示词正文 + frontmatter 元信息
 manifest.json sw.js icon.svg    PWA 安装与离线所需
+vendor/             Tailwind 3.4.17 与 Lucide 0.460.0（本地化，不走 CDN）
 .nojekyll           让 Pages 跳过 Jekyll 处理
 ```
 

@@ -11,8 +11,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <!-- PWA_HEAD_END -->
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="./vendor/tailwind-3.4.17.js"></script>
+  <script src="./vendor/lucide-0.460.0.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -101,8 +101,13 @@
 
         <div class="flex items-center justify-between gap-2">
           <div id="filter-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"></div>
-          <span id="list-count" class="text-[11px] text-slate-400 shrink-0 font-medium">0 条</span>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="btn-sort" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition">最近更新</button>
+            <span id="list-count" class="text-[11px] text-slate-400 font-medium">0 条</span>
+          </div>
         </div>
+
+        <div id="tag-chips" class="hidden items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"></div>
       </div>
 
       <!-- Prompt Cards Grid -->
@@ -283,6 +288,9 @@
             <button id="btn-disconnect-gh" class="py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">
               切回本地演示模式
             </button>
+            <button id="btn-export-wetype" class="col-span-2 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition">
+              导出微信输入法常用语（.txt + 复制）
+            </button>
           </div>
         </div>
       </div>
@@ -321,6 +329,7 @@
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
+      <div id="history-diff" class="hidden px-4 pt-3"></div>
       <div id="history-list" class="p-4 space-y-2.5 overflow-y-auto flex-1"></div>
     </div>
   </div>
@@ -413,12 +422,45 @@
       config: { owner: '', repo: '', branch: 'main', token: '' },
       prompts: [],
       filter: 'all',
+      tag: null,
+      sort: 'recent',
       search: '',
       editingId: null,
       isNew: false,
       metaCollapsed: false,
       syncing: false
     };
+
+    // ---------- 本地使用统计 / 收藏 ----------
+    function readJson(key, fallback) {
+      try {
+        const v = JSON.parse(localStorage.getItem(key) || 'null');
+        return v === null ? fallback : v;
+      } catch (e) { return fallback; }
+    }
+    function writeJson(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    }
+    function usageMap() { return readJson('prompthub_usage_v1', {}); }
+    function usageOf(id) {
+      const u = usageMap()[id];
+      return u && typeof u.count === 'number' ? u : { count: 0, last: '' };
+    }
+    function bumpUsage(id) {
+      const m = usageMap();
+      const cur = m[id] || { count: 0, last: '' };
+      cur.count += 1;
+      cur.last = new Date().toISOString();
+      m[id] = cur;
+      writeJson('prompthub_usage_v1', m);
+    }
+    function favSet() { return new Set(readJson('prompthub_fav_v1', [])); }
+    function toggleFav(id) {
+      const s = favSet();
+      if (s.has(id)) s.delete(id); else s.add(id);
+      writeJson('prompthub_fav_v1', [...s]);
+      return s.has(id);
+    }
 
     // ---------- UTF-8 Safe Base64 ----------
     function utf8ToBase64(str) {
@@ -563,6 +605,32 @@
       return ghFetch(`/contents/${path}?ref=${encodeURIComponent(branch)}`);
     }
 
+    // 同步专用：带 ETag 的条件请求。命中 304 时直接用本地缓存，不消耗 API 额度
+    async function ghGetFileCached(path, ref) {
+      const branch = ref || state.config.branch || 'main';
+      const key = `${path}@${branch}`;
+      const cache = readJson('prompthub_etags_v1', {});
+      const entry = cache[key];
+      const { owner, repo, token } = state.config;
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path}?ref=${encodeURIComponent(branch)}`;
+      const headers = { 'Accept': 'application/vnd.github+json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (entry && entry.etag) headers['If-None-Match'] = entry.etag;
+
+      const res = await fetch(url, { headers });
+      if (res.status === 304 && entry) return entry;
+      if (!res.ok) {
+        const err = new Error(res.status === 404 ? '文件不存在（可能已被删除）' : `GitHub API 错误 (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      const data = await res.json();
+      const fresh = { content: data.content, sha: data.sha, etag: res.headers.get('ETag') || '' };
+      cache[key] = fresh;
+      writeJson('prompthub_etags_v1', cache);
+      return fresh;
+    }
+
     async function ghPutFile(path, textContent, message) {
       const branch = state.config.branch || 'main';
       let sha = undefined;
@@ -614,12 +682,18 @@
       const mdFiles = (treeRes.tree || []).filter(n => n.type === 'blob' && /^prompts\/.+\.md$/i.test(n.path));
       const loaded = await mapWithLimit(mdFiles, FETCH_CONCURRENCY, async (node) => {
         try {
-          const f = await ghGetFile(node.path, branch);
+          const f = await ghGetFileCached(node.path, branch);
           return parseMarkdown(base64ToUtf8(f.content), node.path);
         } catch (e) {
           return null;
         }
       });
+      // 清掉已不存在文件的 ETag 缓存，避免 localStorage 膨胀
+      const keep = new Set(mdFiles.map(n => `${n.path}@${branch}`));
+      const cache = readJson('prompthub_etags_v1', {});
+      let pruned = false;
+      Object.keys(cache).forEach(k => { if (!keep.has(k)) { delete cache[k]; pruned = true; } });
+      if (pruned) writeJson('prompthub_etags_v1', cache);
       return loaded.filter(Boolean);
     }
 
@@ -726,6 +800,7 @@
       const vars = extractVars(item.body);
       if (vars.length === 0) {
         copyText(item.body);
+        bumpUsage(item.id);
         showToast('已复制正文');
         return;
       }
@@ -756,6 +831,7 @@
       document.querySelectorAll('#vars-form .var-input').forEach(inp => { values[inp.dataset.var] = inp.value; });
       copyText(fillVars(varsTarget.body, values));
       rememberVars(varsTarget.promptId, values);
+      bumpUsage(varsTarget.promptId);
       closeModal('modal-vars');
       showToast('已复制填好的成品');
     }
@@ -806,6 +882,34 @@
           renderList();
         });
       });
+
+      // 标签筛选
+      const tagWrap = document.getElementById('tag-chips');
+      const allTags = [...new Set(state.prompts.flatMap(p => p.tags || []))].sort();
+      if (allTags.length === 0) {
+        tagWrap.classList.add('hidden');
+        tagWrap.classList.remove('flex');
+      } else {
+        tagWrap.classList.remove('hidden');
+        tagWrap.classList.add('flex');
+        tagWrap.innerHTML = allTags.map(t => {
+          const active = state.tag === t;
+          const n = state.prompts.filter(p => (p.tags || []).includes(t)).length;
+          return `<button data-tag="${escapeHtml(t)}" class="t-chip px-2 py-0.5 rounded-full text-[11px] shrink-0 transition ${
+            active ? 'bg-slate-800 text-white' : 'bg-slate-50 text-slate-500 hover:bg-slate-200 border border-slate-200/70'
+          }">#${escapeHtml(t)}<span class="opacity-60"> ${n}</span></button>`;
+        }).join('');
+        tagWrap.querySelectorAll('.t-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.tag = state.tag === btn.dataset.tag ? null : btn.dataset.tag;
+            renderList();
+          });
+        });
+      }
+
+      document.getElementById('btn-sort').textContent = state.sort === 'frequent' ? '最常用' : '最近更新';
+      document.getElementById('btn-sort').classList.toggle('bg-indigo-50', state.sort === 'frequent');
+      document.getElementById('btn-sort').classList.toggle('text-indigo-700', state.sort === 'frequent');
     }
 
     function renderList() {
@@ -817,6 +921,7 @@
         if (state.filter === 'codex' && !(p.folder === 'codex' || (p.platforms || []).includes('codex'))) return false;
         if (state.filter === 'gemini' && !(p.folder === 'gemini' || (p.platforms || []).includes('gemini'))) return false;
         if (state.filter === 'wetype' && !p.wetype_enabled) return false;
+        if (state.tag && !(p.tags || []).includes(state.tag)) return false;
         if (!q) return true;
         return (
           (p.title || '').toLowerCase().includes(q) ||
@@ -824,7 +929,22 @@
           (p.shortcut || '').toLowerCase().includes(q) ||
           (p.tags || []).join(' ').toLowerCase().includes(q)
         );
-      }).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+      });
+
+      // 收藏置顶 → 排序模式（最常用 / 最近更新）
+      const favs = favSet();
+      const usage = usageMap();
+      filtered.sort((a, b) => {
+        const fa = favs.has(a.id) ? 1 : 0, fb = favs.has(b.id) ? 1 : 0;
+        if (fa !== fb) return fb - fa;
+        if (state.sort === 'frequent') {
+          const ua = usage[a.id] || { count: 0, last: '' };
+          const ub = usage[b.id] || { count: 0, last: '' };
+          if (ua.count !== ub.count) return ub.count - ua.count;
+          if ((ua.last || '') !== (ub.last || '')) return (ub.last || '').localeCompare(ua.last || '');
+        }
+        return (b.updated_at || '').localeCompare(a.updated_at || '');
+      });
 
       document.getElementById('list-count').textContent = `${filtered.length} 条`;
       const grid = document.getElementById('prompt-grid');
@@ -841,6 +961,8 @@
       grid.innerHTML = filtered.map(p => {
         const isDirty = p.wetype_enabled && p.wetype_dirty;
         const vars = extractVars(p.body);
+        const fav = favs.has(p.id);
+        const used = (usage[p.id] && usage[p.id].count) || 0;
         return `
           <article class="bg-white rounded-2xl border ${isDirty ? 'border-amber-300 ring-1 ring-amber-200/60' : 'border-slate-200/80'} p-4 flex flex-col justify-between gap-3 hover:border-indigo-300 transition shadow-2xs">
             <div class="space-y-2 cursor-pointer card-open" data-id="${escapeHtml(p.id)}">
@@ -853,7 +975,12 @@
                     ${isDirty ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">待同步输入法</span>` : (p.wetype_enabled ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">输入法已同步</span>` : '')}
                   </div>
                 </div>
-                <span class="text-[10px] text-slate-400 shrink-0">${(p.updated_at || '').slice(5, 10)}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button data-fav="${escapeHtml(p.id)}" class="btn-fav p-0.5 rounded transition ${fav ? 'text-amber-500' : 'text-slate-300 hover:text-amber-400'}" title="${fav ? '取消收藏' : '收藏置顶'}">
+                    <i data-lucide="star" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <span class="text-[10px] text-slate-400">${(p.updated_at || '').slice(5, 10)}</span>
+                </div>
               </div>
 
               <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed whitespace-pre-line">${escapeHtml(p.body)}</p>
@@ -862,8 +989,9 @@
             </div>
 
             <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1 overflow-hidden">
-                ${(p.tags || []).slice(0, 2).map(t => `<span class="text-[10px] text-slate-400 truncate">#${escapeHtml(t)}</span>`).join('')}
+              <div class="flex items-center gap-1.5 overflow-hidden">
+                ${(p.tags || []).slice(0, 2).map(t => `<button data-tag="${escapeHtml(t)}" class="btn-card-tag text-[10px] text-slate-400 hover:text-indigo-600 truncate">#${escapeHtml(t)}</button>`).join('')}
+                ${used > 0 ? `<span class="text-[10px] text-slate-300 shrink-0">用 ${used} 次</span>` : ''}
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${isDirty ? `
@@ -895,6 +1023,20 @@
       });
       grid.querySelectorAll('.btn-card-copy-sync').forEach(btn => {
         btn.addEventListener('click', () => markWeTypeSyncedAndCopy(btn.dataset.copySync));
+      });
+      grid.querySelectorAll('.btn-fav').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleFav(btn.dataset.fav);
+          renderList();
+        });
+      });
+      grid.querySelectorAll('.btn-card-tag').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.tag = state.tag === btn.dataset.tag ? null : btn.dataset.tag;
+          renderList();
+        });
       });
 
       lucide.createIcons();
@@ -1067,14 +1209,68 @@
     }
 
     // ---------- History & Rollback（直接读 Git 提交，公开仓库无需 Token） ----------
-    function lineStats(current, target) {
-      const split = s => String(s || '').split('\n');
-      const tally = arr => arr.reduce((m, l) => (m[l] = (m[l] || 0) + 1, m), {});
-      const a = tally(split(current)), b = tally(split(target));
-      let added = 0, removed = 0;
-      Object.keys(b).forEach(k => { const d = b[k] - (a[k] || 0); if (d > 0) added += d; });
-      Object.keys(a).forEach(k => { const d = a[k] - (b[k] || 0); if (d > 0) removed += d; });
-      return { added, removed };
+    // 逐行 LCS 差异，用于回滚前预览
+    function diffLines(aText, bText) {
+      const a = String(aText || '').split('\n');
+      const b = String(bText || '').split('\n');
+      if (a.length * b.length > 400000) {
+        return { ops: [{ type: 'skip', text: `内容较大，跳过逐行对比（${a.length} 行 → ${b.length} 行）` }], added: 0, removed: 0 };
+      }
+      const dp = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+      for (let i = a.length - 1; i >= 0; i--) {
+        for (let j = b.length - 1; j >= 0; j--) {
+          dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      const ops = [];
+      let i = 0, j = 0, added = 0, removed = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { ops.push({ type: 'same', text: a[i] }); i++; j++; }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ type: 'del', text: a[i++] }); removed++; }
+        else { ops.push({ type: 'add', text: b[j++] }); added++; }
+      }
+      while (i < a.length) { ops.push({ type: 'del', text: a[i++] }); removed++; }
+      while (j < b.length) { ops.push({ type: 'add', text: b[j++] }); added++; }
+      return { ops, added, removed };
+    }
+
+    let pendingRollback = null;
+
+    function renderDiffPanel(current, target) {
+      const { ops, added, removed } = diffLines(current, target);
+      const lines = ops.map(o => {
+        if (o.type === 'add') return `<span class="block bg-emerald-50 text-emerald-800">+ ${escapeHtml(o.text)}</span>`;
+        if (o.type === 'del') return `<span class="block bg-rose-50 text-rose-700">- ${escapeHtml(o.text)}</span>`;
+        if (o.type === 'skip') return `<span class="block text-slate-400">${escapeHtml(o.text)}</span>`;
+        return `<span class="block text-slate-400">  ${escapeHtml(o.text)}</span>`;
+      }).join('');
+      const panel = document.getElementById('history-diff');
+      panel.classList.remove('hidden');
+      panel.innerHTML = `
+        <div class="rounded-xl border border-slate-200 overflow-hidden">
+          <div class="px-3 py-2 bg-slate-50 text-[11px] text-slate-600 flex items-center justify-between">
+            <span>相对当前正文：<b class="text-emerald-600">+${added}</b> / <b class="text-rose-600">-${removed}</b></span>
+            <span class="text-[10px] text-slate-400">确认后才会覆盖编辑区</span>
+          </div>
+          <pre class="max-h-52 overflow-auto text-[11px] leading-relaxed p-2 bg-white font-mono">${lines}</pre>
+          <div class="px-3 py-2 border-t border-slate-100 flex gap-2">
+            <button id="btn-diff-cancel" class="flex-1 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">取消</button>
+            <button id="btn-diff-apply" class="flex-1 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">确认载入此版本</button>
+          </div>
+        </div>`;
+      document.getElementById('btn-diff-cancel').addEventListener('click', () => {
+        pendingRollback = null;
+        panel.classList.add('hidden');
+        panel.innerHTML = '';
+      });
+      document.getElementById('btn-diff-apply').addEventListener('click', () => {
+        if (!pendingRollback) return;
+        document.getElementById('ed-body').value = pendingRollback;
+        updateEditorMetaUI();
+        pendingRollback = null;
+        closeModal('modal-history');
+        showToast('已载入该版本，点保存才会写入仓库');
+      });
     }
 
     async function openHistoryModal() {
@@ -1113,11 +1309,8 @@
             try {
               const f = await ghGetFile(path, btn.dataset.ghSha);
               const parsed = parseMarkdown(base64ToUtf8(f.content), path);
-              const d = lineStats(currentBody, parsed.body);
-              document.getElementById('ed-body').value = parsed.body;
-              updateEditorMetaUI();
-              closeModal('modal-history');
-              showToast(`已载入该版本（相对当前 +${d.added}/-${d.removed} 行），确认后点保存`);
+              pendingRollback = parsed.body;
+              renderDiffPanel(currentBody, parsed.body);
             } catch (e) {
               showToast('读取历史版本失败：' + e.message);
             }
@@ -1139,6 +1332,10 @@
     document.getElementById('btn-sync-now').addEventListener('click', () => ghSyncFromRepo());
     document.getElementById('btn-filter-dirty').addEventListener('click', () => {
       state.filter = 'dirty';
+      renderList();
+    });
+    document.getElementById('btn-sort').addEventListener('click', () => {
+      state.sort = state.sort === 'frequent' ? 'recent' : 'frequent';
       renderList();
     });
 
@@ -1251,6 +1448,35 @@
     document.getElementById('btn-rebuild-index').addEventListener('click', async () => {
       closeModal('modal-settings');
       await ghSyncFromRepo();
+    });
+    // 一次性产出「短码 + 正文」清单，代替逐条手工粘贴
+    document.getElementById('btn-export-wetype').addEventListener('click', () => {
+      const items = state.prompts.filter(p => p.wetype_enabled);
+      if (items.length === 0) {
+        showToast('还没有勾选「纳入微信输入法常用语」的提示词');
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const lines = [
+        `# PromptHub 微信输入法常用语导出  ${today}`,
+        '# 在微信输入法「常用语」里逐条新建，短码填到触发词位置',
+        ''
+      ];
+      items.forEach(p => {
+        lines.push(`【${p.shortcut || p.id}】${p.title}`);
+        lines.push(p.body);
+        lines.push('');
+      });
+      const text = lines.join('\n');
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `prompthub-wetype-${today}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      copyText(text);
+      showToast(`已导出 ${items.length} 条，并复制到剪贴板`);
     });
     document.getElementById('btn-disconnect-gh').addEventListener('click', () => {
       state.config = { owner: '', repo: '', branch: 'main', token: '' };
